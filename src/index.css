@@ -6,30 +6,35 @@
 }
 
 @layer base {
+  html,
   body {
     @apply bg-sky-100 text-slate-900;
+    overscroll-behavior: none;
+    -webkit-text-size-adjust: 100%;
   }
 }
 
 @layer components {
   .cartoon-panel {
-    @apply bg-amber-50 border-4 border-amber-900 rounded-3xl shadow-[8px_8px_0px_0px_rgba(120,66,18,1)];
+    @apply bg-amber-50 border-[3px] sm:border-4 border-amber-900 rounded-2xl sm:rounded-3xl shadow-[5px_5px_0px_0px_rgba(120,66,18,1)] sm:shadow-[8px_8px_0px_0px_rgba(120,66,18,1)];
   }
   
   .cartoon-button {
-    @apply bg-amber-400 border-4 border-amber-900 rounded-2xl px-6 py-3 font-bold text-amber-950 shadow-[4px_4px_0px_0px_rgba(120,66,18,1)] active:translate-x-1 active:translate-y-1 active:shadow-none transition-all;
+    @apply bg-amber-400 border-[3px] sm:border-4 border-amber-900 rounded-xl sm:rounded-2xl px-4 py-2.5 sm:px-6 sm:py-3 font-bold text-amber-950 shadow-[3px_3px_0px_0px_rgba(120,66,18,1)] sm:shadow-[4px_4px_0px_0px_rgba(120,66,18,1)] active:translate-x-0.5 active:translate-y-0.5 sm:active:translate-x-1 sm:active:translate-y-1 active:shadow-none transition-all cursor-pointer select-none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .cartoon-button-primary {
-    @apply bg-cyan-400 border-4 border-cyan-900 shadow-[4px_4px_0px_0px_rgba(8,51,68,1)] text-cyan-950;
+    @apply bg-cyan-400 border-[3px] sm:border-4 border-cyan-900 shadow-[3px_3px_0px_0px_rgba(8,51,68,1)] sm:shadow-[4px_4px_0px_0px_rgba(8,51,68,1)] text-cyan-950;
   }
 
   .cartoon-button-danger {
-    @apply bg-red-400 border-4 border-red-900 shadow-[4px_4px_0px_0px_rgba(127,29,29,1)] text-red-950;
+    @apply bg-red-400 border-[3px] sm:border-4 border-red-900 shadow-[3px_3px_0px_0px_rgba(127,29,29,1)] sm:shadow-[4px_4px_0px_0px_rgba(127,29,29,1)] text-red-950;
   }
 
   .cartoon-button-success {
-    @apply bg-emerald-400 border-4 border-emerald-900 shadow-[4px_4px_0px_0px_rgba(6,78,59,1)] text-emerald-950;
+    @apply bg-emerald-400 border-[3px] sm:border-4 border-emerald-900 shadow-[3px_3px_0px_0px_rgba(6,78,59,1)] sm:shadow-[4px_4px_0px_0px_rgba(6,78,59,1)] text-emerald-950;
   }
 
   .bg-sky-pattern {
@@ -48,5 +53,18 @@
 
   .scale-flip {
     transform: scaleX(-1);
+  }
+
+  .animate-spin-reverse {
+    animation: spin-reverse 1s linear infinite;
+  }
+}
+
+@keyframes spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
   }
 }
