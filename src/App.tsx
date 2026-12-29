@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { TransparentSprite } from './components/TransparentSprite';
+import { AttackEffects, Point } from './components/AttackEffects';
 import { 
   Shield, 
   Swords, 
@@ -21,13 +22,13 @@ import {
   Zap,
   Target
 } from 'lucide-react';
-import { GameState, Subject, Question } from './types';
+import { GameState, Subject, Question, HeroClass, CombatAnimation, CombatAnimationType } from './types';
 import { generateQuestion } from './services/questionService';
 
 const INITIAL_PLAYER_HEALTH = 100;
 const INITIAL_DRAGON_HEALTH = 500;
 
-const AVATARS = [
+const AVATARS: { id: HeroClass; name: string; icon: string; uiIcon: React.ReactNode }[] = [
   { id: 'wizard', name: 'Wizard', icon: './WizardSprite.png', uiIcon: <Zap className="w-5 h-5 sm:w-6 sm:h-6" /> },
   { id: 'knight', name: 'Knight', icon: './Knight.png', uiIcon: <Shield className="w-5 h-5 sm:w-6 sm:h-6" /> },
   { id: 'archer', name: 'Archer', icon: './Archer.png', uiIcon: <Target className="w-5 h-5 sm:w-6 sm:h-6" /> },
@@ -37,6 +38,7 @@ export default function App() {
   const [gameState, setGameState] = useState<GameState>({
     playerName: '',
     playerAvatar: './WizardSprite.png',
+    playerAvatarId: 'wizard',
     difficulty: 5,
     playerHealth: INITIAL_PLAYER_HEALTH,
     playerMaxHealth: INITIAL_PLAYER_HEALTH,
@@ -52,6 +54,17 @@ export default function App() {
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [showAnswer, setShowAnswer] = useState(false);
   const [isCorrect, setIsCorrect] = useState(false);
+  const [combatAnim, setCombatAnim] = useState<CombatAnimation | null>(null);
+  const animTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const clearAnimTimers = () => {
+    animTimersRef.current.forEach(clearTimeout);
+    animTimersRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => clearAnimTimers();
+  }, []);
 
   useEffect(() => {
     if (gameState.lastActionResult) {
@@ -65,6 +78,20 @@ export default function App() {
   // Sound effects would go here, using visual feedback instead
 
   const getInstructionText = () => {
+    if (combatAnim) {
+      switch (combatAnim.type) {
+        case 'wizard':
+          return "LIGHTNING BOLT UNLEASHED! ARCANE THUNDER STRIKES BLOODWING!";
+        case 'archer':
+          return "ARROW LOOSED! PIERCING THE SKIES TOWARD THE BEAST!";
+        case 'knight':
+          return "SWORD SLASH FIRED! A BLAZING CRESCENT CLEAVES THE AIR!";
+        case 'dragon':
+          return combatAnim.blocked
+            ? "BLOODWING BREATHES FIRE! YOUR GRAMMAR SHIELD HOLDS FIRM!"
+            : "BLOODWING BREATHES A BLAZING FIREBALL!";
+      }
+    }
     switch(gameState.phase) {
       case 'POWER_UP':
       case 'START':
@@ -84,17 +111,21 @@ export default function App() {
     }
   };
 
-  const handleStartGame = (name: string, difficulty: number, avatarUrl: string) => {
+  const handleStartGame = (name: string, difficulty: number, avatarUrl: string, avatarId: HeroClass) => {
+    clearAnimTimers();
+    setCombatAnim(null);
     setGameState(prev => ({
       ...prev,
       playerName: name,
       playerAvatar: avatarUrl,
+      playerAvatarId: avatarId,
       difficulty,
       phase: 'START'
     }));
   };
 
   const startPowerUp = async (subject: Subject) => {
+    if (combatAnim) return;
     setIsLoading(true);
     const q = await generateQuestion(subject, gameState.difficulty);
     setGameState(prev => ({
@@ -119,6 +150,60 @@ export default function App() {
   };
 
   const applyQuestionResult = (correct: boolean) => {
+    const activeQ = gameState.activeQuestion;
+    if (!activeQ) {
+      setShowAnswer(false);
+      setSelectedOption(null);
+      return;
+    }
+
+    if (activeQ.subject === Subject.ENGLISH) {
+      const baseDamage = 15 + (gameState.level * 5);
+      const damage = correct ? 0 : baseDamage;
+      const newHealth = Math.max(0, gameState.playerHealth - damage);
+
+      // Dismiss Question overlay first so player watches the Dragon's fireball attack!
+      setShowAnswer(false);
+      setSelectedOption(null);
+      setGameState(prev => ({
+        ...prev,
+        activeQuestion: undefined,
+        phase: 'DRAGON_ATTACK',
+        lastActionResult: undefined,
+      }));
+
+      clearAnimTimers();
+      const animId = Date.now();
+      setCombatAnim({ id: animId, type: 'dragon', damage, blocked: correct });
+
+      // Apply damage right as the fireball hits the hero
+      const impactTimer = setTimeout(() => {
+        if (!correct) {
+          setGameState(prev => ({
+            ...prev,
+            playerHealth: Math.max(0, prev.playerHealth - damage),
+          }));
+        }
+      }, 700);
+
+      // Finish animation and advance turn
+      const endTimer = setTimeout(() => {
+        setCombatAnim(null);
+        setGameState(prev => ({
+          ...prev,
+          playerHealth: newHealth,
+          currentTurn: prev.currentTurn + 1,
+          phase: newHealth <= 0 ? 'DEFEAT' : 'POWER_UP',
+          lastActionResult: correct
+            ? "Spell of Protection woven! The dragon's flames missed you entirely!"
+            : `Grammar fail. The dragon strikes for ${damage} damage!`,
+        }));
+      }, 1350);
+
+      animTimersRef.current.push(impactTimer, endTimer);
+      return;
+    }
+
     setGameState(prev => {
       const q = prev.activeQuestion!;
       let nextPhase: GameState['phase'] = 'PLAYER_ATTACK';
@@ -139,21 +224,6 @@ export default function App() {
         } else {
           updates.lastActionResult = "The potion bubbled and vanished...";
         }
-      } else if (q.subject === Subject.ENGLISH) {
-        const baseDamage = 15 + (prev.level * 5);
-        const damage = correct ? 0 : baseDamage;
-        const newHealth = Math.max(0, prev.playerHealth - damage);
-        
-        updates.playerHealth = newHealth;
-        updates.currentTurn = prev.currentTurn + 1;
-        
-        if (correct) {
-          updates.lastActionResult = "Spell of Protection woven! The dragon's flames missed you entirely!";
-        } else {
-          updates.lastActionResult = `Grammar fail. The dragon strikes for ${damage} damage!`;
-        }
-        
-        nextPhase = newHealth <= 0 ? 'DEFEAT' : 'POWER_UP';
       }
 
       return { ...prev, ...updates, phase: nextPhase, activeQuestion: undefined };
@@ -164,29 +234,57 @@ export default function App() {
   };
 
   const playerAttack = () => {
-    setGameState(prev => {
-      const damage = prev.attackPower;
-      const newDragonHealth = Math.max(0, prev.dragonHealth - damage);
-      
-      if (newDragonHealth <= 0) {
-        return { 
-          ...prev, 
-          dragonHealth: 0, 
-          phase: 'VICTORY',
-          lastActionResult: `VICTORY! The dragon was defeated with a ${damage} damage blow!`
-        };
-      }
+    if (combatAnim) return;
 
-      return {
+    const damage = gameState.attackPower;
+    const newDragonHealth = Math.max(0, gameState.dragonHealth - damage);
+    const attackType: CombatAnimationType =
+      gameState.playerAvatarId === 'archer'
+        ? 'archer'
+        : gameState.playerAvatarId === 'knight'
+        ? 'knight'
+        : 'wizard';
+
+    const impactDelay = attackType === 'wizard' ? 380 : 540;
+
+    clearAnimTimers();
+    setGameState(prev => ({ ...prev, lastActionResult: undefined }));
+    setCombatAnim({ id: Date.now(), type: attackType, damage });
+
+    // Reduce dragon HP right on visual impact
+    const impactTimer = setTimeout(() => {
+      setGameState(prev => ({
         ...prev,
-        dragonHealth: newDragonHealth,
-        phase: 'DRAGON_ATTACK',
-        lastActionResult: `You dealt ${damage} damage to the dragon!`
-      };
-    });
+        dragonHealth: Math.max(0, prev.dragonHealth - damage),
+      }));
+    }, impactDelay);
+
+    // Finish attack animation and advance phase
+    const endTimer = setTimeout(() => {
+      setCombatAnim(null);
+      setGameState(prev => {
+        if (newDragonHealth <= 0) {
+          return {
+            ...prev,
+            dragonHealth: 0,
+            phase: 'VICTORY',
+            lastActionResult: `VICTORY! The dragon was defeated with a ${damage} damage blow!`,
+          };
+        }
+        return {
+          ...prev,
+          dragonHealth: newDragonHealth,
+          phase: 'DRAGON_ATTACK',
+          lastActionResult: `You dealt ${damage} damage to the dragon!`,
+        };
+      });
+    }, 1150);
+
+    animTimersRef.current.push(impactTimer, endTimer);
   };
 
   const startDefend = async () => {
+    if (combatAnim) return;
     setIsLoading(true);
     const q = await generateQuestion(Subject.ENGLISH, gameState.difficulty);
     setGameState(prev => ({
@@ -198,6 +296,8 @@ export default function App() {
   };
 
   const nextLevel = () => {
+    clearAnimTimers();
+    setCombatAnim(null);
     setGameState(prev => ({
       ...prev,
       level: prev.level + 1,
@@ -211,9 +311,12 @@ export default function App() {
   };
 
   const restart = () => {
+    clearAnimTimers();
+    setCombatAnim(null);
     setGameState({
       playerName: '',
       playerAvatar: './WizardSprite.png',
+      playerAvatarId: 'wizard',
       difficulty: 5,
       playerHealth: INITIAL_PLAYER_HEALTH,
       playerMaxHealth: INITIAL_PLAYER_HEALTH,
@@ -279,10 +382,10 @@ export default function App() {
 
                 {/* Combat View - Expanded to fill entire area */}
                 <div className="flex-1 min-h-0 relative cartoon-panel overflow-hidden bg-gradient-to-b from-sky-400 to-sky-200">
-                  <CombatStage gameState={gameState} />
+                  <CombatStage gameState={gameState} combatAnim={combatAnim} />
                   
                   {/* Action Feedback Overlay */}
-                  {gameState.lastActionResult && gameState.phase !== 'QUESTION' && (
+                  {gameState.lastActionResult && gameState.phase !== 'QUESTION' && !combatAnim && (
                     <motion.div 
                       initial={{ opacity: 0, scale: 0.85, y: 16 }}
                       animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -401,6 +504,41 @@ export default function App() {
                       Consulting Ancient Tomes...
                     </p>
                   </div>
+                ) : combatAnim ? (
+                  <div className="flex-1 min-h-[76px] sm:h-full flex items-center justify-center">
+                    <motion.div
+                      key={combatAnim.id}
+                      initial={{ scale: 0.94, opacity: 1 }}
+                      animate={{ scale: [0.96, 1.04, 0.96] }}
+                      transition={{ duration: 0.55, repeat: Infinity, ease: 'easeInOut' }}
+                      className={`flex items-center gap-2.5 sm:gap-3 px-5 py-2.5 sm:px-8 sm:py-3 rounded-2xl border-[3px] font-black italic uppercase tracking-wider text-sm sm:text-xl shadow-md ${
+                        combatAnim.type === 'wizard'
+                          ? 'bg-cyan-50 border-cyan-700 text-cyan-800'
+                          : combatAnim.type === 'archer'
+                          ? 'bg-emerald-50 border-emerald-700 text-emerald-800'
+                          : combatAnim.type === 'knight'
+                          ? 'bg-sky-50 border-blue-800 text-blue-900'
+                          : combatAnim.blocked
+                          ? 'bg-cyan-50 border-cyan-700 text-cyan-800'
+                          : 'bg-orange-50 border-red-800 text-red-700'
+                      }`}
+                    >
+                      {combatAnim.type === 'wizard' && <Zap className="w-5 h-5 sm:w-7 sm:h-7 text-cyan-500 fill-yellow-300" />}
+                      {combatAnim.type === 'archer' && <Target className="w-5 h-5 sm:w-7 sm:h-7 text-emerald-600" />}
+                      {combatAnim.type === 'knight' && <Swords className="w-5 h-5 sm:w-7 sm:h-7 text-blue-700" />}
+                      {combatAnim.type === 'dragon' && (
+                        combatAnim.blocked
+                          ? <Shield className="w-5 h-5 sm:w-7 sm:h-7 text-cyan-600" />
+                          : <Flame className="w-5 h-5 sm:w-7 sm:h-7 text-orange-500 fill-yellow-300" />
+                      )}
+                      <span>
+                        {combatAnim.type === 'wizard' && 'Casting Lightning Bolt!'}
+                        {combatAnim.type === 'archer' && 'Firing Piercing Arrow!'}
+                        {combatAnim.type === 'knight' && 'Unleashing Sword Slash!'}
+                        {combatAnim.type === 'dragon' && (combatAnim.blocked ? 'Deflecting Dragon Fire!' : 'Incoming Fireball!')}
+                      </span>
+                    </motion.div>
+                  </div>
                 ) : (
                   <div className="flex-1">
                     {/* Player Turn Actions */}
@@ -496,10 +634,10 @@ export default function App() {
   );
 }
 
-function SetupScreen({ onStart }: { onStart: (name: string, difficulty: number, avatarUrl: string) => void }) {
+function SetupScreen({ onStart }: { onStart: (name: string, difficulty: number, avatarUrl: string, avatarId: HeroClass) => void }) {
   const [name, setName] = useState('');
   const [diff, setDiff] = useState(5);
-  const [avatarId, setAvatarId] = useState('wizard');
+  const [avatarId, setAvatarId] = useState<HeroClass>('wizard');
   const [customAvatar, setCustomAvatar] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -522,7 +660,7 @@ function SetupScreen({ onStart }: { onStart: (name: string, difficulty: number, 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (name.trim()) {
-      onStart(name.trim(), diff, currentAvatarUrl);
+      onStart(name.trim(), diff, currentAvatarUrl, avatarId);
     }
   };
 
@@ -733,9 +871,294 @@ function StatBadge({ icon, label, value, color }: { icon: React.ReactNode, label
   );
 }
 
-function CombatStage({ gameState }: { gameState: GameState }) {
+function CombatStage({ gameState, combatAnim }: { gameState: GameState; combatAnim: CombatAnimation | null }) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const playerRef = useRef<HTMLDivElement>(null);
+  const dragonRef = useRef<HTMLDivElement>(null);
+  const [trajectory, setTrajectory] = useState<{
+    start: Point;
+    end: Point;
+    stageWidth: number;
+    stageHeight: number;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!combatAnim) {
+      setTrajectory(null);
+      return;
+    }
+
+    const stageEl = stageRef.current;
+    const playerEl = playerRef.current;
+    const dragonEl = dragonRef.current;
+    if (!stageEl || !playerEl || !dragonEl) return;
+
+    const sRect = stageEl.getBoundingClientRect();
+    const pRect = playerEl.getBoundingClientRect();
+    const dRect = dragonEl.getBoundingClientRect();
+
+    const heroCenter: Point = {
+      x: pRect.left - sRect.left + pRect.width * 0.52,
+      y: pRect.top - sRect.top + pRect.height * 0.48,
+    };
+    const dragonCenter: Point = {
+      x: dRect.left - sRect.left + dRect.width * 0.46,
+      y: dRect.top - sRect.top + dRect.height * 0.5,
+    };
+
+    if (combatAnim.type === 'dragon') {
+      // Launch from Bloodwing's fiery jaws toward the hero
+      setTrajectory({
+        start: {
+          x: dRect.left - sRect.left + dRect.width * 0.28,
+          y: dRect.top - sRect.top + dRect.height * 0.52,
+        },
+        end: heroCenter,
+        stageWidth: sRect.width,
+        stageHeight: sRect.height,
+      });
+    } else {
+      // Launch from each hero's weapon point (staff orb, bow tip, or raised sword)
+      const originOffset =
+        combatAnim.type === 'wizard'
+          ? { x: 0.78, y: 0.28 }
+          : combatAnim.type === 'archer'
+          ? { x: 0.85, y: 0.44 }
+          : { x: 0.82, y: 0.34 };
+
+      setTrajectory({
+        start: {
+          x: pRect.left - sRect.left + pRect.width * originOffset.x,
+          y: pRect.top - sRect.top + pRect.height * originOffset.y,
+        },
+        end: dragonCenter,
+        stageWidth: sRect.width,
+        stageHeight: sRect.height,
+      });
+    }
+  }, [combatAnim]);
+
+  // Sprite motion profiles for Hero (attack wind-up/strike, dragon-fire hit recoil, or shield brace)
+  const getHeroSpriteAnimation = () => {
+    if (!combatAnim) {
+      return {
+        animate: { x: 0, y: 0, rotate: 0, scale: 1, filter: 'brightness(1)' },
+        transition: { duration: 0.25 },
+      };
+    }
+
+    switch (combatAnim.type) {
+      case 'wizard':
+        return {
+          animate: {
+            x: [0, -6, 16, 12, 0],
+            y: [0, -14, -18, -6, 0],
+            rotate: [0, -9, 10, 4, 0],
+            scale: [1, 1.06, 1.12, 1.04, 1],
+            filter: [
+              'brightness(1)',
+              'brightness(1.35) drop-shadow(0 0 18px #22d3ee)',
+              'brightness(1.5) drop-shadow(0 0 26px #fde047)',
+              'brightness(1.15) drop-shadow(0 0 12px #22d3ee)',
+              'brightness(1)',
+            ],
+          },
+          transition: { duration: 0.95, times: [0, 0.2, 0.38, 0.72, 1], ease: 'easeInOut' as const },
+        };
+      case 'archer':
+        return {
+          animate: {
+            x: [0, -12, 12, -5, 0],
+            y: [0, -4, -8, -2, 0],
+            rotate: [0, -8, 6, -3, 0],
+            scale: [1, 0.96, 1.09, 1.02, 1],
+            filter: [
+              'brightness(1)',
+              'brightness(1.15) drop-shadow(0 0 14px #34d399)',
+              'brightness(1.3) drop-shadow(0 0 20px #fbbf24)',
+              'brightness(1.05)',
+              'brightness(1)',
+            ],
+          },
+          transition: { duration: 0.9, times: [0, 0.24, 0.38, 0.65, 1], ease: 'easeInOut' as const },
+        };
+      case 'knight':
+        return {
+          animate: {
+            x: [0, -14, 44, 34, 0],
+            y: [0, 4, -16, -8, 0],
+            rotate: [0, -16, 18, 10, 0],
+            scale: [1, 0.95, 1.14, 1.06, 1],
+            filter: [
+              'brightness(1)',
+              'brightness(1.15)',
+              'brightness(1.45) drop-shadow(0 0 24px #38bdf8)',
+              'brightness(1.2) drop-shadow(0 0 12px #fde047)',
+              'brightness(1)',
+            ],
+          },
+          transition: { duration: 0.98, times: [0, 0.18, 0.38, 0.65, 1], ease: 'easeInOut' as const },
+        };
+      case 'dragon':
+        if (combatAnim.blocked) {
+          return {
+            animate: {
+              x: [0, 0, -4, 2, 0],
+              y: [0, 0, -4, 0, 0],
+              rotate: [0, 0, -4, 0, 0],
+              scale: [1, 1.06, 1.08, 1.03, 1],
+              filter: [
+                'brightness(1)',
+                'brightness(1.2) drop-shadow(0 0 20px #22d3ee)',
+                'brightness(1.4) drop-shadow(0 0 28px #67e8f9)',
+                'brightness(1.15)',
+                'brightness(1)',
+              ],
+            },
+            transition: { duration: 1.15, times: [0, 0.42, 0.62, 0.82, 1], ease: 'easeInOut' as const },
+          };
+        }
+        return {
+          animate: {
+            x: [0, 0, -22, 14, -10, 6, 0],
+            y: [0, 0, -8, 4, -4, 0, 0],
+            rotate: [0, 0, -18, 10, -8, 4, 0],
+            scale: [1, 1, 0.92, 1.04, 0.97, 1, 1],
+            filter: [
+              'brightness(1)',
+              'brightness(1)',
+              'brightness(1.8) saturate(2) drop-shadow(0 0 24px #ef4444)',
+              'brightness(1.4) drop-shadow(0 0 16px #f97316)',
+              'brightness(1.15)',
+              'brightness(1)',
+              'brightness(1)',
+            ],
+          },
+          transition: { duration: 1.2, times: [0, 0.54, 0.64, 0.74, 0.83, 0.92, 1], ease: 'easeOut' as const },
+        };
+    }
+  };
+
+  // Sprite motion profiles for Bloodwing (fire breath lunge OR hit reactions to lightning, arrow, slash)
+  const getDragonSpriteAnimation = () => {
+    if (!combatAnim) {
+      return {
+        animate: { x: 0, y: 0, rotate: 0, scale: 1, filter: 'brightness(1)' },
+        transition: { duration: 0.25 },
+      };
+    }
+
+    switch (combatAnim.type) {
+      case 'dragon':
+        return {
+          animate: {
+            x: [0, 22, -34, -20, 0],
+            y: [0, -20, 14, 6, 0],
+            rotate: [0, 14, -14, -8, 0],
+            scale: [1, 1.08, 1.13, 1.05, 1],
+            filter: [
+              'brightness(1)',
+              'brightness(1.25) drop-shadow(0 0 26px #f97316)',
+              'brightness(1.45) drop-shadow(0 0 34px #ef4444)',
+              'brightness(1.15) drop-shadow(0 0 14px #f97316)',
+              'brightness(1)',
+            ],
+          },
+          transition: { duration: 1.05, times: [0, 0.26, 0.48, 0.75, 1], ease: 'easeInOut' as const },
+        };
+      case 'wizard':
+        return {
+          animate: {
+            x: [0, 0, 14, -14, 12, -10, 6, 0],
+            y: [0, 0, -10, 6, -8, 4, 0, 0],
+            rotate: [0, 0, 8, -8, 6, -6, 2, 0],
+            scale: [1, 1, 0.96, 1.04, 0.97, 1.02, 1, 1],
+            filter: [
+              'brightness(1)',
+              'brightness(1)',
+              'brightness(2.1) drop-shadow(0 0 32px #22d3ee)',
+              'brightness(1.2) drop-shadow(0 0 18px #fde047)',
+              'brightness(1.9) drop-shadow(0 0 28px #22d3ee)',
+              'brightness(1.3)',
+              'brightness(1)',
+              'brightness(1)',
+            ],
+          },
+          transition: { duration: 1.0, times: [0, 0.3, 0.42, 0.52, 0.62, 0.74, 0.88, 1], ease: 'easeOut' as const },
+        };
+      case 'archer':
+        return {
+          animate: {
+            x: [0, 0, 24, -10, 8, 0],
+            y: [0, 0, -16, 6, -4, 0],
+            rotate: [0, 0, 12, -6, 4, 0],
+            scale: [1, 1, 0.95, 1.03, 1, 1],
+            filter: [
+              'brightness(1)',
+              'brightness(1)',
+              'brightness(1.8) saturate(1.7) drop-shadow(0 0 24px #ef4444)',
+              'brightness(1.3) drop-shadow(0 0 14px #fbbf24)',
+              'brightness(1.05)',
+              'brightness(1)',
+            ],
+          },
+          transition: { duration: 1.02, times: [0, 0.5, 0.62, 0.76, 0.88, 1], ease: 'easeOut' as const },
+        };
+      case 'knight':
+        return {
+          animate: {
+            x: [0, 0, 28, -14, 10, -4, 0],
+            y: [0, 0, -14, 10, -4, 0, 0],
+            rotate: [0, 0, 16, -10, 6, -2, 0],
+            scale: [1, 1, 0.92, 1.05, 0.98, 1, 1],
+            filter: [
+              'brightness(1)',
+              'brightness(1)',
+              'brightness(2.0) drop-shadow(0 0 30px #38bdf8)',
+              'brightness(1.5) drop-shadow(0 0 20px #f59e0b)',
+              'brightness(1.15)',
+              'brightness(1)',
+              'brightness(1)',
+            ],
+          },
+          transition: { duration: 1.04, times: [0, 0.48, 0.6, 0.72, 0.84, 0.93, 1], ease: 'easeOut' as const },
+        };
+    }
+  };
+
+  const heroAnim = getHeroSpriteAnimation();
+  const dragonAnim = getDragonSpriteAnimation();
+
+  const shouldShakeStage =
+    combatAnim !== null && !(combatAnim.type === 'dragon' && combatAnim.blocked);
+  const shakeDelay =
+    combatAnim?.type === 'wizard'
+      ? 0.34
+      : combatAnim?.type === 'dragon'
+      ? 0.68
+      : 0.52;
+
+  const auraColorClass =
+    combatAnim?.type === 'wizard'
+      ? 'border-cyan-300 bg-cyan-300/30'
+      : combatAnim?.type === 'archer'
+      ? 'border-emerald-300 bg-emerald-300/25'
+      : combatAnim?.type === 'knight'
+      ? 'border-sky-300 bg-sky-300/30'
+      : combatAnim?.type === 'dragon' && combatAnim.blocked
+      ? 'border-cyan-300 bg-cyan-300/30'
+      : combatAnim?.type === 'dragon'
+      ? 'border-red-400 bg-red-400/25'
+      : 'border-indigo-400 bg-indigo-400/10';
+
   return (
-    <div className="absolute inset-0 flex flex-col justify-end items-center pb-0 overflow-hidden">
+    <motion.div
+      ref={stageRef}
+      key={shouldShakeStage ? `stage-${combatAnim.id}` : 'stage-idle'}
+      animate={shouldShakeStage ? { x: [0, -6, 6, -4, 4, -2, 0], y: [0, 3, -3, 2, -2, 0, 0] } : { x: 0, y: 0 }}
+      transition={shouldShakeStage ? { duration: 0.36, delay: shakeDelay, ease: 'easeOut' } : { duration: 0.1 }}
+      className="absolute inset-0 flex flex-col justify-end items-center pb-0 overflow-hidden"
+    >
       {/* Background Clouds within play area */}
       <div className="absolute inset-x-0 top-0 h-2/3 pointer-events-none opacity-40">
         <motion.div 
@@ -783,7 +1206,7 @@ function CombatStage({ gameState }: { gameState: GameState }) {
           className="absolute bottom-5 right-3 w-36 h-8 sm:bottom-6 sm:right-8 sm:w-56 sm:h-12 md:bottom-8 md:right-12 md:w-80 md:h-16 bg-black/40 blur-xl sm:blur-2xl rounded-[100%] z-0 pointer-events-none"
         />
 
-        {/* Dragon - Idle floating motion only */}
+        {/* Dragon - Idle floating motion + attack/hit sprite animations */}
         <motion.div 
           initial={{ x: 0, y: 0, rotate: -10 }}
           animate={{ 
@@ -794,7 +1217,13 @@ function CombatStage({ gameState }: { gameState: GameState }) {
           transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
           className="relative z-20 flex flex-col items-center mr-0 sm:mr-6 md:mr-12"
         >
-          <div className="relative">
+          <motion.div
+            ref={dragonRef}
+            key={combatAnim ? `dragon-${combatAnim.id}` : 'dragon-idle'}
+            animate={dragonAnim.animate}
+            transition={dragonAnim.transition}
+            className="relative"
+          >
             <div className="w-[min(46vw,190px)] h-[min(46vw,190px)] sm:w-[250px] sm:h-[250px] md:w-[320px] md:h-[320px] flex items-center justify-center">
                {gameState.dragonHealth > 0 ? (
                  <TransparentSprite 
@@ -808,7 +1237,7 @@ function CombatStage({ gameState }: { gameState: GameState }) {
             </div>
             
             {/* Health status is monitored by the game logic, not shown directly above dragon anymore */}
-          </div>
+          </motion.div>
         </motion.div>
 
         {/* Player Shadow */}
@@ -833,14 +1262,20 @@ function CombatStage({ gameState }: { gameState: GameState }) {
             {/* Legend says a true wizard needs a magical aura */}
             <motion.div 
               animate={{ 
-                scale: [1, 1.2, 1], 
-                opacity: [0.1, 0.3, 0.1]
+                scale: combatAnim ? [1, 1.38, 1.1] : [1, 1.2, 1], 
+                opacity: combatAnim ? [0.25, 0.65, 0.2] : [0.1, 0.3, 0.1]
               }}
-              transition={{ repeat: Infinity, duration: 2 }}
-              className="absolute inset-[-14px] sm:inset-[-24px] md:inset-[-32px] border-2 sm:border-4 rounded-full z-0 blur-md border-indigo-400 bg-indigo-400/10"
+              transition={{ repeat: Infinity, duration: combatAnim ? 0.5 : 2 }}
+              className={`absolute inset-[-14px] sm:inset-[-24px] md:inset-[-32px] border-2 sm:border-4 rounded-full z-0 blur-md transition-colors ${auraColorClass}`}
             />
 
-            <div className="relative z-10 group">
+            <motion.div
+              ref={playerRef}
+              key={combatAnim ? `hero-${combatAnim.id}` : 'hero-idle'}
+              animate={heroAnim.animate}
+              transition={heroAnim.transition}
+              className="relative z-10 group"
+            >
               {gameState.playerHealth > 0 ? (
                 <div className="w-24 h-24 sm:w-36 sm:h-36 md:w-44 md:h-44 relative flex items-center justify-center rounded-full overflow-hidden bg-neutral-100/10 border-[3px] sm:border-4 border-indigo-400/30 shadow-[0_0_24px_rgba(129,140,248,0.4)] sm:shadow-[0_0_40px_rgba(129,140,248,0.4)]">
                   {/* The circular container hides square edges of the checkerboard */}
@@ -863,7 +1298,7 @@ function CombatStage({ gameState }: { gameState: GameState }) {
               ) : (
                 <div className="text-6xl sm:text-8xl md:text-9xl">⚰️</div>
               )}
-            </div>
+            </motion.div>
             
             {/* Player Base Info */}
             <div className="mt-1.5 sm:mt-2 bg-amber-900 text-white px-3 py-1 sm:px-6 sm:py-2 rounded-lg sm:rounded-xl font-black text-xs sm:text-sm border-2 border-white shadow-xl uppercase italic max-w-[130px] sm:max-w-none truncate">
@@ -872,7 +1307,21 @@ function CombatStage({ gameState }: { gameState: GameState }) {
           </motion.div>
         </div>
       </div>
-    </div>
+
+      {/* Live-targeted Projectile, Impact, and Shield VFX */}
+      <AnimatePresence>
+        {combatAnim && trajectory && (
+          <AttackEffects
+            key={combatAnim.id}
+            animation={combatAnim}
+            start={trajectory.start}
+            end={trajectory.end}
+            stageWidth={trajectory.stageWidth}
+            stageHeight={trajectory.stageHeight}
+          />
+        )}
+      </AnimatePresence>
+    </motion.div>
   );
 }
 

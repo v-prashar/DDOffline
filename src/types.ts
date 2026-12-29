@@ -17,9 +17,21 @@ export interface Question {
   explanation: string;
 }
 
+export type HeroClass = 'wizard' | 'knight' | 'archer' | 'custom';
+
+export type CombatAnimationType = 'wizard' | 'knight' | 'archer' | 'dragon';
+
+export interface CombatAnimation {
+  id: number;
+  type: CombatAnimationType;
+  damage: number;
+  blocked?: boolean;
+}
+
 export interface GameState {
   playerName: string;
   playerAvatar: string;
+  playerAvatarId: HeroClass;
   difficulty: number; // 1 to 12
   playerHealth: number;
   playerMaxHealth: number;
