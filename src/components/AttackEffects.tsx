@@ -329,7 +329,7 @@ function ArcherArrowVFX({
       <motion.div
         initial={{ opacity: 0, scale: 0.3 }}
         animate={{ opacity: [0, 0.9, 0], scale: [0.3, 1.25, 1.6] }}
-        transition={{ duration: 0.34, delay: 0.2 }}
+        transition={{ duration: 0.32, delay: 0.29 }}
         style={{ left: start.x, top: start.y }}
         className="absolute -translate-x-1/2 -translate-y-1/2 w-12 h-12 sm:w-16 sm:h-16 rounded-full border-4 border-emerald-300/90"
       />
@@ -343,7 +343,7 @@ function ArcherArrowVFX({
           opacity: [0, 1, 1, 0],
           scale: [0.85, 1.1, 1.05, 0.7],
         }}
-        transition={{ duration: 0.38, delay: 0.22, times: [0, 0.45, 0.9, 1], ease: 'easeIn' }}
+        transition={{ duration: 0.38, delay: 0.3, times: [0, 0.45, 0.9, 1], ease: 'easeIn' }}
         className="absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2"
       >
         <div style={{ transform: `rotate(${angleDeg}deg)` }} className="relative flex items-center">
@@ -373,7 +373,7 @@ function ArcherArrowVFX({
       <motion.div
         initial={{ opacity: 0, scale: 0.2, rotate: 0 }}
         animate={{ opacity: [0, 1, 0], scale: [0.2, 1.35, 1.9], rotate: 35 }}
-        transition={{ duration: 0.45, delay: 0.54 }}
+        transition={{ duration: 0.45, delay: 0.62 }}
         style={{ left: end.x, top: end.y }}
         className="absolute -translate-x-1/2 -translate-y-1/2"
       >
@@ -403,7 +403,7 @@ function ArcherArrowVFX({
               y: end.y + Math.sin(rad) * dist,
               scale: [0.6, 1.1, 0.2],
             }}
-            transition={{ duration: 0.42, delay: 0.54, ease: 'easeOut' }}
+            transition={{ duration: 0.42, delay: 0.62, ease: 'easeOut' }}
             className="absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 rounded-full bg-emerald-300 border-2 border-amber-400"
           />
         );
@@ -413,7 +413,7 @@ function ArcherArrowVFX({
         x={end.x}
         y={end.y - (isCompact ? 24 : 38)}
         label={`-${damage}!`}
-        delay={0.56}
+        delay={0.64}
         colorClass="text-emerald-300"
       />
     </>
@@ -435,7 +435,7 @@ function KnightSlashVFX({
 }) {
   return (
     <>
-      {/* Flying Crescent Sword Slash Wave */}
+      {/* Flying Crescent Sword Slash Wave - fires right when Knight returns to 0deg (0.48s) */}
       <motion.div
         initial={{ x: start.x, y: start.y, opacity: 0, scale: 0.45 }}
         animate={{
@@ -444,7 +444,7 @@ function KnightSlashVFX({
           opacity: [0, 1, 1, 0],
           scale: [0.45, 1.15, 1.35, 1.5],
         }}
-        transition={{ duration: 0.42, delay: 0.2, times: [0, 0.2, 0.85, 1], ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.4, delay: 0.48, times: [0, 0.2, 0.85, 1], ease: [0.22, 1, 0.36, 1] }}
         className="absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2"
       >
         <div style={{ transform: `rotate(${angleDeg}deg)` }} className="relative">
@@ -477,7 +477,7 @@ function KnightSlashVFX({
       <motion.div
         initial={{ opacity: 0, scale: 0.3 }}
         animate={{ opacity: [0, 1, 1, 0], scale: [0.3, 1.25, 1.4, 1.6] }}
-        transition={{ duration: 0.48, delay: 0.52, times: [0, 0.25, 0.7, 1] }}
+        transition={{ duration: 0.48, delay: 0.82, times: [0, 0.25, 0.7, 1] }}
         style={{ left: end.x, top: end.y }}
         className="absolute -translate-x-1/2 -translate-y-1/2"
       >
@@ -501,7 +501,7 @@ function KnightSlashVFX({
               y: end.y + Math.sin(rad) * dist,
               scale: [0.7, 1.2, 0.2],
             }}
-            transition={{ duration: 0.44, delay: 0.54, ease: 'easeOut' }}
+            transition={{ duration: 0.44, delay: 0.84, ease: 'easeOut' }}
             className="absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2 w-3 h-3 sm:w-4 sm:h-4 rotate-45 bg-amber-300 border-2 border-sky-400"
           />
         );
@@ -511,7 +511,7 @@ function KnightSlashVFX({
         x={end.x}
         y={end.y - (isCompact ? 26 : 42)}
         label={`-${damage}!`}
-        delay={0.55}
+        delay={0.85}
         colorClass="text-sky-200"
       />
     </>

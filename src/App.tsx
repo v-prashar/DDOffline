@@ -245,7 +245,10 @@ export default function App() {
         ? 'knight'
         : 'wizard';
 
-    const impactDelay = attackType === 'wizard' ? 380 : 540;
+    const impactDelay =
+      attackType === 'wizard' ? 380 : attackType === 'archer' ? 620 : 820;
+    const endDelay =
+      attackType === 'wizard' ? 1150 : attackType === 'archer' ? 1280 : 1420;
 
     clearAnimTimers();
     setGameState(prev => ({ ...prev, lastActionResult: undefined }));
@@ -278,7 +281,7 @@ export default function App() {
           lastActionResult: `You dealt ${damage} damage to the dragon!`,
         };
       });
-    }, 1150);
+    }, endDelay);
 
     animTimersRef.current.push(impactTimer, endTimer);
   };
@@ -918,12 +921,12 @@ function CombatStage({ gameState, combatAnim }: { gameState: GameState; combatAn
         stageHeight: sRect.height,
       });
     } else {
-      // Launch from each hero's weapon point (staff orb, bow tip, or raised sword)
+      // Launch from each hero's weapon point (staff orb, raised bow tip, or raised sword)
       const originOffset =
         combatAnim.type === 'wizard'
           ? { x: 0.78, y: 0.28 }
           : combatAnim.type === 'archer'
-          ? { x: 0.85, y: 0.44 }
+          ? { x: 0.8, y: 0.3 }
           : { x: 0.82, y: 0.34 };
 
       setTrajectory({
@@ -938,9 +941,20 @@ function CombatStage({ gameState, combatAnim }: { gameState: GameState; combatAn
     }
   }, [combatAnim]);
 
+  // Compute live upward aim angle (negative degrees = counterclockwise = pointing up-right at dragon), reduced by 10deg
+  const archerAimAngle = trajectory
+    ? Math.max(
+        -55,
+        Math.min(
+          -5,
+          (Math.atan2(trajectory.end.y - trajectory.start.y, trajectory.end.x - trajectory.start.x) * 180) / Math.PI + 10
+        )
+      )
+    : -20;
+
   // Sprite motion profiles for Hero (attack wind-up/strike, dragon-fire hit recoil, or shield brace)
   const getHeroSpriteAnimation = () => {
-    if (!combatAnim) {
+    if (!combatAnim || !trajectory) {
       return {
         animate: { x: 0, y: 0, rotate: 0, scale: 1, filter: 'brightness(1)' },
         transition: { duration: 0.25 },
@@ -966,38 +980,42 @@ function CombatStage({ gameState, combatAnim }: { gameState: GameState; combatAn
           transition: { duration: 0.95, times: [0, 0.2, 0.38, 0.72, 1], ease: 'easeInOut' as const },
         };
       case 'archer':
+        // Rotate upwards so the archer's arrow aims toward Bloodwing, then return to 0deg on release
         return {
           animate: {
-            x: [0, -12, 12, -5, 0],
-            y: [0, -4, -8, -2, 0],
-            rotate: [0, -8, 6, -3, 0],
-            scale: [1, 0.96, 1.09, 1.02, 1],
+            x: [0, -4, -6, 0],
+            y: [0, -4, -4, 0],
+            rotate: [0, archerAimAngle, archerAimAngle, 0],
+            scale: [1, 1.04, 1.06, 1],
             filter: [
               'brightness(1)',
               'brightness(1.15) drop-shadow(0 0 14px #34d399)',
               'brightness(1.3) drop-shadow(0 0 20px #fbbf24)',
-              'brightness(1.05)',
               'brightness(1)',
             ],
           },
-          transition: { duration: 0.9, times: [0, 0.24, 0.38, 0.65, 1], ease: 'easeInOut' as const },
+          transition: { duration: 0.9, times: [0, 0.33, 0.42, 1], ease: 'easeInOut' as const },
         };
       case 'knight':
+        // Rotate downwards by 30deg over 0.36s, then snap back to 0deg in 0.12s (3x speed) as the slash fires at 0.48s
         return {
           animate: {
-            x: [0, -14, 44, 34, 0],
-            y: [0, 4, -16, -8, 0],
-            rotate: [0, -16, 18, 10, 0],
-            scale: [1, 0.95, 1.14, 1.06, 1],
+            x: [0, 0, 0, 0],
+            y: [0, 0, 0, 0],
+            rotate: [0, 30, 0, 0],
+            scale: [1, 1, 1.04, 1],
             filter: [
               'brightness(1)',
-              'brightness(1.15)',
-              'brightness(1.45) drop-shadow(0 0 24px #38bdf8)',
-              'brightness(1.2) drop-shadow(0 0 12px #fde047)',
+              'brightness(1.12)',
+              'brightness(1.42) drop-shadow(0 0 22px #38bdf8)',
               'brightness(1)',
             ],
           },
-          transition: { duration: 0.98, times: [0, 0.18, 0.38, 0.65, 1], ease: 'easeInOut' as const },
+          transition: {
+            duration: 0.72,
+            times: [0, 0.5, 0.6667, 1],
+            ease: ['easeInOut', 'easeOut', 'easeOut'] as ('easeInOut' | 'easeOut')[],
+          },
         };
       case 'dragon':
         if (combatAnim.blocked) {
@@ -1041,7 +1059,7 @@ function CombatStage({ gameState, combatAnim }: { gameState: GameState; combatAn
 
   // Sprite motion profiles for Bloodwing (fire breath lunge OR hit reactions to lightning, arrow, slash)
   const getDragonSpriteAnimation = () => {
-    if (!combatAnim) {
+    if (!combatAnim || !trajectory) {
       return {
         animate: { x: 0, y: 0, rotate: 0, scale: 1, filter: 'brightness(1)' },
         transition: { duration: 0.25 },
@@ -1102,7 +1120,7 @@ function CombatStage({ gameState, combatAnim }: { gameState: GameState; combatAn
               'brightness(1)',
             ],
           },
-          transition: { duration: 1.02, times: [0, 0.5, 0.62, 0.76, 0.88, 1], ease: 'easeOut' as const },
+          transition: { duration: 1.15, times: [0, 0.52, 0.62, 0.76, 0.88, 1], ease: 'easeOut' as const },
         };
       case 'knight':
         return {
@@ -1121,7 +1139,7 @@ function CombatStage({ gameState, combatAnim }: { gameState: GameState; combatAn
               'brightness(1)',
             ],
           },
-          transition: { duration: 1.04, times: [0, 0.48, 0.6, 0.72, 0.84, 0.93, 1], ease: 'easeOut' as const },
+          transition: { duration: 1.32, times: [0, 0.6, 0.7, 0.8, 0.88, 0.95, 1], ease: 'easeOut' as const },
         };
     }
   };
@@ -1129,14 +1147,17 @@ function CombatStage({ gameState, combatAnim }: { gameState: GameState; combatAn
   const heroAnim = getHeroSpriteAnimation();
   const dragonAnim = getDragonSpriteAnimation();
 
+  const isAnimReady = combatAnim !== null && trajectory !== null;
   const shouldShakeStage =
-    combatAnim !== null && !(combatAnim.type === 'dragon' && combatAnim.blocked);
+    isAnimReady && !(combatAnim.type === 'dragon' && combatAnim.blocked);
   const shakeDelay =
     combatAnim?.type === 'wizard'
       ? 0.34
-      : combatAnim?.type === 'dragon'
-      ? 0.68
-      : 0.52;
+      : combatAnim?.type === 'archer'
+      ? 0.62
+      : combatAnim?.type === 'knight'
+      ? 0.82
+      : 0.68;
 
   const auraColorClass =
     combatAnim?.type === 'wizard'
@@ -1219,7 +1240,7 @@ function CombatStage({ gameState, combatAnim }: { gameState: GameState; combatAn
         >
           <motion.div
             ref={dragonRef}
-            key={combatAnim ? `dragon-${combatAnim.id}` : 'dragon-idle'}
+            key={isAnimReady ? `dragon-${combatAnim.id}` : 'dragon-idle'}
             animate={dragonAnim.animate}
             transition={dragonAnim.transition}
             className="relative"
@@ -1271,7 +1292,7 @@ function CombatStage({ gameState, combatAnim }: { gameState: GameState; combatAn
 
             <motion.div
               ref={playerRef}
-              key={combatAnim ? `hero-${combatAnim.id}` : 'hero-idle'}
+              key={isAnimReady ? `hero-${combatAnim.id}` : 'hero-idle'}
               animate={heroAnim.animate}
               transition={heroAnim.transition}
               className="relative z-10 group"
